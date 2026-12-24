@@ -1,0 +1,13 @@
+channel_niche: "history and science explainers"
+video_duration_seconds: 180
+resolution: "1280x720"
+fps: 30
+max_uploads_per_day: 6
+gemini_model: "gemini-3.5-flash-lite"
+tts_voice: "en-US-GuyNeural"
+pexels_results_per_scene: 1
+upload_visibility: "unlisted"
+youtube_category_id: "27"
+music_volume_db: -18
+cleanup_intermediates: true
+trend_mode: false
