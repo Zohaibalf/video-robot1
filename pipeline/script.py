@@ -6,17 +6,10 @@ def validate(data, target):
     scenes = data.get("scenes") or []
     if not scenes:
         raise ValueError("no scenes")
-    total = sum(float(s["duration_seconds"]) for s in scenes)
-    if abs(total - target) > target * 0.10:
-        raise ValueError(f"durations sum to {total:.0f}s, need {target}s ±10%")
     for s in scenes:
-        if not 2 <= len(s["visual_query"].split()) <= 5:
-            raise ValueError(f"visual_query must be 2-5 words: {s['visual_query']!r}")
-        if not s["narration"].strip():
-            raise ValueError("empty narration")
-    words = sum(len(s["narration"].split()) for s in scenes)
-    if not target * 1.9 <= words <= target * 3.0:
-        raise ValueError(f"{words} narration words; aim for about {int(target * 2.5)}")
+        if not s["narration"].strip() or not s["visual_query"].strip():
+            raise ValueError("empty narration or visual_query")
+    return sum(len(s["narration"].split()) for s in scenes)
 
 def generate(topic, cfg):
     from google import genai
@@ -41,7 +34,9 @@ def generate(topic, cfg):
     prompt = (
         f"Write a {target}-second narrated explainer for a {cfg['channel_niche']} channel.\n"
         f"Topic: {topic}\n"
-        f"Use 10-14 scenes whose duration_seconds sum to {target}, about {int(target * 2.5)} words in total.\n"
+        "Write exactly 12 scenes. Each scene's narration is 2 or 3 sentences, 33 to 42 words. "
+        f"Count them: the total must be close to {int(target * 2.5)} words. "
+        f"Set each duration_seconds to {target // 12}.\n"
         "The first scene's narration opens with the hook and the last one ends with the outro; "
         "also repeat those two lines in the hook and outro fields.\n"
         "visual_query is 2-5 words naming the scene's subject.\n"
@@ -52,20 +47,31 @@ def generate(topic, cfg):
         "State only well-established facts. Title under 90 characters."
     )
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    feedback = ""
-    for attempt in range(4):
+    ideal = int(target * 2.5)
+    feedback, best, best_gap = "", None, None
+    for attempt in range(6):
         try:
             resp = client.models.generate_content(
                 model=cfg["gemini_model"], contents=prompt + feedback,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json", response_schema=schema))
             data = json.loads(resp.text)
-            validate(data, target)
-            return data
+            words = validate(data, target)
         except (ValueError, KeyError, TypeError) as e:
-            feedback = f"\nYour previous answer was rejected: {e}. Fix this."
-            print(f"Script attempt {attempt + 1} rejected: {e}")
+            print(f"Script attempt {attempt + 1} unreadable: {type(e).__name__}")
+            continue
         except Exception as e:
             print(f"Gemini call failed: {type(e).__name__}: {getattr(e, 'code', '')}")
             time.sleep(20 * (attempt + 1))
-    raise SystemExit("Could not get a valid script from Gemini.")
+            continue
+        gap = abs(words - ideal)
+        if best_gap is None or gap < best_gap:
+            best, best_gap = data, gap
+        if gap <= ideal * 0.18:
+            return data
+        print(f"Script attempt {attempt + 1}: {words} words, want about {ideal}")
+        feedback = (f"\nYour last script had {words} words. Make it {'shorter' if words > ideal else 'longer'}: "
+                    "exactly 12 scenes of 33 to 42 words each.")
+    if best and best_gap <= ideal * 0.4:  # about 2 to 4 minutes: good enough
+        return best
+    raise SystemExit("Could not get a usable script from Gemini. Try again in a few minutes.")
