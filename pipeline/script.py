@@ -32,8 +32,9 @@ def generate(topic, cfg):
             "scenes": {"type": "ARRAY", "items": {
                 "type": "OBJECT",
                 "properties": {"narration": string, "visual_query": string,
+                               "shot_queries": {"type": "ARRAY", "items": string},
                                "duration_seconds": {"type": "NUMBER"}},
-                "required": ["narration", "visual_query", "duration_seconds"]}},
+                "required": ["narration", "visual_query", "shot_queries", "duration_seconds"]}},
         },
         "required": ["title", "hook", "scenes", "outro", "tags", "description"],
     }
@@ -44,6 +45,9 @@ def generate(topic, cfg):
         "The first scene's narration opens with the hook and the last one ends with the outro; "
         "also repeat those two lines in the hook and outro fields.\n"
         "visual_query is 2-5 words describing concrete, filmable stock footage (no named people).\n"
+        "Each scene also needs shot_queries: exactly 3 stock-video searches of 1-3 everyday words, "
+        "in the order the narration mentions things. Each names a visible object or place that is "
+        "being said at that moment (e.g. 'volcano ash', 'old map'), never an abstract idea.\n"
         "State only well-established facts. Title under 90 characters."
     )
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])

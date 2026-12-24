@@ -13,6 +13,16 @@ def set_output(name, value):
         with open(os.environ["GITHUB_OUTPUT"], "a") as f:
             f.write(f"{name}={value}\n")
 
+def split_shots(scenes, durations, length=5.0):
+    shots, times = [], []
+    for scene, dur in zip(scenes, durations):
+        queries = [q for q in scene.get("shot_queries", []) if q.strip()] or [scene["visual_query"]]
+        n = max(1, round(dur / length))
+        for i in range(n):
+            shots.append({"visual_query": queries[i * len(queries) // n]})
+            times.append(dur / n)
+    return shots, times
+
 def main():
     load_dotenv(ROOT / ".env")
     cfg = yaml.safe_load((ROOT / "pipeline" / "config.yaml").read_text())
@@ -26,7 +36,8 @@ def main():
     print(f"Topic: {topic}")
     data = script.generate(topic, cfg)
     durations = tts.synthesize(data["scenes"], cfg["tts_voice"], work)
-    clips = visuals.fetch(data["scenes"], work, cfg["pexels_results_per_scene"])
+    shots, durations = split_shots(data["scenes"], durations)
+    clips = visuals.fetch(shots, work, cfg["pexels_results_per_scene"])
     assemble.render(clips, durations, music.pick(work), work, output, cfg)
     print(f"Rendered {output} ({sum(durations):.0f}s)")
 

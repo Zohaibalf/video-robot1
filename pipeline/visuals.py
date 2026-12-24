@@ -20,28 +20,35 @@ def card(query, path):
     img.save(path)
     return path
 
+def _search(query):
+    r = requests.get("https://pixabay.com/api/videos/", timeout=30,
+                     params={"key": os.environ["PIXABAY_API_KEY"], "q": query[:100],
+                             "safesearch": "true", "per_page": 30})
+    r.raise_for_status()
+    return r.json().get("hits", [])
+
 def _pixabay(query, seen, path, per_scene):
-    key = os.environ.get("PIXABAY_API_KEY")
-    if not key:
+    if not os.environ.get("PIXABAY_API_KEY"):
         return None
+    words = [w.rstrip("s") for w in query.lower().split()]
     try:
-        r = requests.get("https://pixabay.com/api/videos/", timeout=30,
-                         params={"key": key, "q": query[:100], "safesearch": "true",
-                                 "per_page": max(per_scene, 10)})
-        r.raise_for_status()
-        for video in r.json().get("hits", []):
-            files = [f for f in video["videos"].values()
-                     if f.get("url") and 0 < f.get("height", 0) <= 1080 and f["width"] >= f["height"]]
-            if not files or video["id"] in seen:
-                continue
-            best = min(files, key=lambda f: abs(f["height"] - 720))
-            with requests.get(best["url"], stream=True, timeout=60) as dl:
-                dl.raise_for_status()
-                with open(path, "wb") as out:
-                    for chunk in dl.iter_content(1 << 20):
-                        out.write(chunk)
-            seen.add(video["id"])
-            return path
+        # full search first, then just the main (last) word
+        for attempt in dict.fromkeys([query, query.split()[-1]]):
+            hits = _search(attempt)
+            hits.sort(key=lambda h: -sum(w in h.get("tags", "").lower() for w in words))
+            for video in hits:
+                files = [f for f in video["videos"].values()
+                         if f.get("url") and 0 < f.get("height", 0) <= 1080 and f["width"] >= f["height"]]
+                if not files or video["id"] in seen:
+                    continue
+                best = min(files, key=lambda f: abs(f["height"] - 720))
+                with requests.get(best["url"], stream=True, timeout=60) as dl:
+                    dl.raise_for_status()
+                    with open(path, "wb") as out:
+                        for chunk in dl.iter_content(1 << 20):
+                            out.write(chunk)
+                seen.add(video["id"])
+                return path
     except (requests.RequestException, ValueError, KeyError) as e:
         # never print the error itself: its URL contains the key
         print(f"Pixabay failed for {query!r}: {type(e).__name__}")
