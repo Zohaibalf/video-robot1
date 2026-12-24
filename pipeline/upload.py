@@ -14,12 +14,13 @@ def metadata(script, cfg):
         size += len(t) + 3
         if t and size < 480:
             tags.append(t)
-    desc = clean(script["description"]) + "\n\nStock footage: Pixabay (https://pixabay.com)"
+    desc = clean(script["description"]) + "\n\nPictures and voice are AI-generated."
     return {
         "snippet": {"title": clean(script["title"])[:100],
                     "description": desc.encode()[:4900].decode(errors="ignore"),
                     "tags": tags, "categoryId": cfg["youtube_category_id"]},
-        "status": {"privacyStatus": cfg["upload_visibility"], "selfDeclaredMadeForKids": False},
+        "status": {"privacyStatus": cfg["upload_visibility"], "selfDeclaredMadeForKids": False,
+                   "containsSyntheticMedia": True},
     }
 
 def upload(path, script, cfg):

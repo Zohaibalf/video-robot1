@@ -44,10 +44,11 @@ def generate(topic, cfg):
         f"Use 10-14 scenes whose duration_seconds sum to {target}, about {int(target * 2.5)} words in total.\n"
         "The first scene's narration opens with the hook and the last one ends with the outro; "
         "also repeat those two lines in the hook and outro fields.\n"
-        "visual_query is 2-5 words describing concrete, filmable stock footage (no named people).\n"
-        "Each scene also needs shot_queries: exactly 3 stock-video searches of 1-3 everyday words, "
-        "in the order the narration mentions things. Each names a visible object or place that is "
-        "being said at that moment (e.g. 'volcano ash', 'old map'), never an abstract idea.\n"
+        "visual_query is 2-5 words naming the scene's subject.\n"
+        "Each scene also needs shot_queries: exactly 3 picture descriptions for an AI artist, in the order "
+        "the narration mentions things. Each is one sentence of 12-30 words showing exactly what is being said "
+        "at that moment: subject, action, place and time period. The artist sees only that sentence, so never "
+        "write 'he', 'it' or 'the same'. No text, labels, diagrams or named real people.\n"
         "State only well-established facts. Title under 90 characters."
     )
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])

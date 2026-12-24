@@ -1,64 +1,59 @@
-import hashlib
+"""One AI picture per shot, drawn by FLUX.1 schnell on Cloudflare's free daily allowance."""
+import base64
+import io
 import os
 import textwrap
+import time
 from pathlib import Path
+
 import requests
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 FONT = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "DejaVuSans-Bold.ttf"
+STYLE = ("Cinematic realistic documentary illustration, historically accurate, detailed, soft dramatic light, "
+         "wide composition with the subject in the middle, no text, no letters, no watermark. Scene: ")
 
 def card(query, path):
-    h = hashlib.md5(query.encode()).digest()
-    top, bottom = [c // 3 for c in h[:3]], [c // 2 for c in h[3:6]]
-    grad = Image.new("RGB", (1, 720))
-    for y in range(720):
-        grad.putpixel((0, y), tuple(int(a + (b - a) * y / 719) for a, b in zip(top, bottom)))
-    img = grad.resize((1280, 720))
+    img = Image.new("RGB", (1280, 720), (24, 32, 48))
     ImageDraw.Draw(img).multiline_text(
-        (640, 320), textwrap.fill(query.title(), 24), anchor="mm", align="center",
-        font=ImageFont.truetype(str(FONT), 64), fill="white")
+        (640, 320), textwrap.fill(query, 34), anchor="mm", align="center",
+        font=ImageFont.truetype(str(FONT), 44), fill="white")
     img.save(path)
     return path
 
-def _search(query):
-    r = requests.get("https://pixabay.com/api/videos/", timeout=30,
-                     params={"key": os.environ["PIXABAY_API_KEY"], "q": query[:100],
-                             "safesearch": "true", "per_page": 30})
-    r.raise_for_status()
-    return r.json().get("hits", [])
-
-def _pixabay(query, seen, path, per_scene):
-    if not os.environ.get("PIXABAY_API_KEY"):
-        return None
-    words = [w.rstrip("s") for w in query.lower().split()]
-    try:
-        # full search first, then just the main (last) word
-        for attempt in dict.fromkeys([query, query.split()[-1]]):
-            hits = _search(attempt)
-            hits.sort(key=lambda h: -sum(w in h.get("tags", "").lower() for w in words))
-            for video in hits:
-                files = [f for f in video["videos"].values()
-                         if f.get("url") and 0 < f.get("height", 0) <= 1080 and f["width"] >= f["height"]]
-                if not files or video["id"] in seen:
-                    continue
-                best = min(files, key=lambda f: abs(f["height"] - 720))
-                with requests.get(best["url"], stream=True, timeout=60) as dl:
-                    dl.raise_for_status()
-                    with open(path, "wb") as out:
-                        for chunk in dl.iter_content(1 << 20):
-                            out.write(chunk)
-                seen.add(video["id"])
+def _draw(prompt, path):
+    url = (f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CF_ACCOUNT_ID'].strip()}"
+           "/ai/run/@cf/black-forest-labs/flux-1-schnell")
+    headers = {"Authorization": f"Bearer {os.environ['CF_API_TOKEN'].strip()}"}
+    for attempt in range(3):
+        try:
+            r = requests.post(url, headers=headers, timeout=90,
+                              json={"prompt": (STYLE + prompt)[:2000], "steps": 4})
+            if r.status_code != 200:
+                print(f"Picture service answered {r.status_code}")
+                if r.status_code in (401, 403):
+                    raise SystemExit("Cloudflare refused the keys. Check CF_ACCOUNT_ID and CF_API_TOKEN.")
+            else:
+                img = Image.open(io.BytesIO(base64.b64decode(r.json()["result"]["image"])))
+                ImageOps.fit(img.convert("RGB"), (1280, 720), Image.LANCZOS).save(path)
                 return path
-    except (requests.RequestException, ValueError, KeyError) as e:
-        # never print the error itself: its URL contains the key
-        print(f"Pixabay failed for {query!r}: {type(e).__name__}")
+        except (requests.RequestException, ValueError, KeyError, OSError) as e:
+            print(f"Picture attempt failed: {type(e).__name__}")
+        time.sleep(5 * (attempt + 1))
     return None
 
-def fetch(scenes, work, per_scene=1):
-    seen, out = set(), []
-    for i, scene in enumerate(scenes):
-        q = scene["visual_query"]
-        clip = _pixabay(q, seen, work / f"visual{i}.mp4", per_scene)
-        print(f"Scene {i}: {'clip' if clip else 'fallback card'} for {q!r}")
-        out.append(clip or card(q, work / f"visual{i}.png"))
+def fetch(shots, work, per_scene=1):
+    for name in ("CF_ACCOUNT_ID", "CF_API_TOKEN"):
+        if not os.environ.get(name):
+            raise SystemExit(f"Missing secret: {name}")
+    out, failed = [], 0
+    for i, shot in enumerate(shots):
+        path = work / f"visual{i}.png"
+        if not _draw(shot["visual_query"], path):
+            failed += 1
+            card(shot["visual_query"], path)
+        print(f"Picture {i + 1}/{len(shots)}: {shot['visual_query'][:60]}")
+        out.append(path)
+    if failed > len(shots) // 5:  # better no video than a bad one
+        raise SystemExit(f"{failed} of {len(shots)} pictures failed (daily free limit used up?).")
     return out
