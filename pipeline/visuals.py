@@ -20,26 +20,22 @@ def card(query, path):
     img.save(path)
     return path
 
-def _best_file(video):
-    files = [f for f in video["video_files"]
-             if f.get("file_type") == "video/mp4" and f.get("height") and f["height"] <= 1080
-             and f.get("width", 0) >= f["height"]]
-    return min(files, key=lambda f: abs(f["height"] - 720), default=None)
-
-def _pexels(query, seen, path, per_scene):
-    key = os.environ.get("PEXELS_API_KEY")
+def _pixabay(query, seen, path, per_scene):
+    key = os.environ.get("PIXABAY_API_KEY")
     if not key:
         return None
     try:
-        r = requests.get("https://api.pexels.com/videos/search", headers={"Authorization": key},
-                         params={"query": query, "orientation": "landscape",
-                                 "per_page": max(per_scene, 8)}, timeout=30)
+        r = requests.get("https://pixabay.com/api/videos/", timeout=30,
+                         params={"key": key, "q": query[:100], "safesearch": "true",
+                                 "per_page": max(per_scene, 10)})
         r.raise_for_status()
-        for video in r.json().get("videos", []):
-            f = _best_file(video)
-            if not f or video["id"] in seen:
+        for video in r.json().get("hits", []):
+            files = [f for f in video["videos"].values()
+                     if f.get("url") and 0 < f.get("height", 0) <= 1080 and f["width"] >= f["height"]]
+            if not files or video["id"] in seen:
                 continue
-            with requests.get(f["link"], stream=True, timeout=60) as dl:
+            best = min(files, key=lambda f: abs(f["height"] - 720))
+            with requests.get(best["url"], stream=True, timeout=60) as dl:
                 dl.raise_for_status()
                 with open(path, "wb") as out:
                     for chunk in dl.iter_content(1 << 20):
@@ -47,14 +43,15 @@ def _pexels(query, seen, path, per_scene):
             seen.add(video["id"])
             return path
     except (requests.RequestException, ValueError, KeyError) as e:
-        print(f"Pexels failed for {query!r}: {type(e).__name__}")
+        # never print the error itself: its URL contains the key
+        print(f"Pixabay failed for {query!r}: {type(e).__name__}")
     return None
 
 def fetch(scenes, work, per_scene=1):
     seen, out = set(), []
     for i, scene in enumerate(scenes):
         q = scene["visual_query"]
-        clip = _pexels(q, seen, work / f"visual{i}.mp4", per_scene)
+        clip = _pixabay(q, seen, work / f"visual{i}.mp4", per_scene)
         print(f"Scene {i}: {'clip' if clip else 'fallback card'} for {q!r}")
         out.append(clip or card(q, work / f"visual{i}.png"))
     return out

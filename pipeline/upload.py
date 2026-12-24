@@ -14,7 +14,7 @@ def metadata(script, cfg):
         size += len(t) + 3
         if t and size < 480:
             tags.append(t)
-    desc = clean(script["description"]) + "\n\nStock footage: Pexels (https://www.pexels.com)"
+    desc = clean(script["description"]) + "\n\nStock footage: Pixabay (https://pixabay.com)"
     return {
         "snippet": {"title": clean(script["title"])[:100],
                     "description": desc.encode()[:4900].decode(errors="ignore"),
